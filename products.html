@@ -52,6 +52,7 @@
                                 <div class="form-group" style="text-align: left;">
                                     <label for="babysit-date" style="display: block; margin-bottom: 0.3rem; color: var(--primary); font-size: 0.85rem;">Select Date</label>
                                     <input type="date" id="babysit-date" class="form-input" required style="color-scheme: dark;">
+                                    <p id="babysit-avail-hint" style="margin: 0.4rem 0 0 0; font-size: 0.75rem; color: #aaa; line-height: 1.4;"></p>
                                 </div>
                                 <div class="form-group" style="text-align: left;">
                                     <label for="babysit-time" style="display: block; margin-bottom: 0.3rem; color: var(--primary); font-size: 0.85rem;">Select Time</label>
@@ -154,6 +155,52 @@
     </div>
 
     <script src="script.js"></script>
+    <!-- Firebase: loads the babysitting dates set in the admin console -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-storage-compat.js"></script>
+    <script src="firebase-config.js"></script>
+    <script>
+        (function () {
+            if (typeof db === 'undefined') return;
+            const dateInput = document.getElementById('babysit-date');
+            const hint = document.getElementById('babysit-avail-hint');
+            if (!dateInput || !hint) return;
+            const pad = n => String(n).padStart(2, '0');
+            const t = new Date();
+            const todayKey = t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate());
+            dateInput.min = todayKey;
+            let available = null; // null = no restriction set yet
+
+            function pretty(k) {
+                const [y, m, d] = k.split('-').map(Number);
+                return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+            }
+            function check() {
+                if (available === null) { dateInput.setCustomValidity(''); return; }
+                if (dateInput.value && !available.includes(dateInput.value)) {
+                    dateInput.setCustomValidity('Julian is not available on that date. Please pick one of the listed available dates.');
+                } else {
+                    dateInput.setCustomValidity('');
+                }
+            }
+            dateInput.addEventListener('change', check);
+            dateInput.addEventListener('input', check);
+
+            db.collection('settings').doc('babysittingAvailability').get().then(doc => {
+                if (!doc.exists) return;
+                available = (doc.data().dates || []).filter(k => k >= todayKey).sort();
+                if (available.length === 0) {
+                    hint.textContent = 'No dates are currently open for babysitting. Please check back soon!';
+                    hint.style.color = '#ff003c';
+                    dateInput.setCustomValidity('No dates are currently available for babysitting.');
+                } else {
+                    hint.textContent = 'Available: ' + available.map(pretty).join(', ');
+                    check();
+                }
+            }).catch(err => console.error('Could not load availability:', err));
+        })();
+    </script>
     <script>
         const FORMSPREE_ENDPOINT = 'https://formspree.io/f/xwllzwjr';
 

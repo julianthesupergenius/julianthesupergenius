@@ -64,6 +64,27 @@
                     <p>Loading posts...</p>
                 </div>
             </div>
+
+            <!-- Babysitting Availability -->
+            <div class="glass-card" style="margin-top: 2rem;">
+                <h3>Babysitting Availability</h3>
+                <p style="margin-bottom: 1.2rem; font-size: 0.95rem;">Click the days you are available for babysitting, then press Save. Customers can only book the days you select here.</p>
+
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem;">
+                    <button type="button" id="avail-prev" class="cta-button" style="padding: 0.4rem 1rem; font-size: 0.9rem;">&larr;</button>
+                    <strong id="avail-month-label" style="color: var(--primary); font-size: 1.2rem; letter-spacing: 0.05em;"></strong>
+                    <button type="button" id="avail-next" class="cta-button" style="padding: 0.4rem 1rem; font-size: 0.9rem;">&rarr;</button>
+                </div>
+
+                <div id="avail-grid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.4rem; max-width: 420px; margin: 0 auto 1.2rem auto;"></div>
+
+                <div style="display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 1rem;">
+                    <button type="button" id="avail-save" class="cta-button" style="padding: 0.75rem 1.8rem; font-size: 0.9rem;">Save Availability</button>
+                    <button type="button" id="avail-clear" class="cta-button" style="padding: 0.75rem 1.8rem; font-size: 0.9rem; border-color: #ff003c; color: #ff003c;">Clear All</button>
+                </div>
+                <p id="avail-status" style="text-align: center; margin: 1rem 0 0 0; font-weight: bold; min-height: 1.5rem;"></p>
+                <p id="avail-summary" style="text-align: center; color: #aaa; font-size: 0.85rem; margin: 0.5rem 0 0 0;"></p>
+            </div>
         </main>
     </div>
 
@@ -167,6 +188,96 @@
                 }
             }
         }
+    </script>
+
+    <script>
+        // ===== Babysitting Availability (stored in Firestore: settings/babysittingAvailability) =====
+        (function () {
+            if (typeof db === 'undefined') return;
+            const ref = db.collection('settings').doc('babysittingAvailability');
+            const grid = document.getElementById('avail-grid');
+            const label = document.getElementById('avail-month-label');
+            const statusEl = document.getElementById('avail-status');
+            const summaryEl = document.getElementById('avail-summary');
+            const pad = n => String(n).padStart(2, '0');
+            const keyOf = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+            const today = new Date();
+            const todayKey = keyOf(today.getFullYear(), today.getMonth(), today.getDate());
+            let viewY = today.getFullYear();
+            let viewM = today.getMonth();
+            let selected = new Set();
+            const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+            function render() {
+                label.textContent = months[viewM] + ' ' + viewY;
+                let html = ['S','M','T','W','T','F','S'].map(d =>
+                    `<div style="text-align:center; color:#888; font-size:0.8rem; padding:0.3rem 0;">${d}</div>`).join('');
+                const first = new Date(viewY, viewM, 1).getDay();
+                const days = new Date(viewY, viewM + 1, 0).getDate();
+                for (let i = 0; i < first; i++) html += '<div></div>';
+                for (let d = 1; d <= days; d++) {
+                    const k = keyOf(viewY, viewM, d);
+                    const past = k < todayKey;
+                    const on = selected.has(k);
+                    const style = 'padding:0.6rem 0; border-radius:8px; font-size:0.9rem; font-weight:700; cursor:' + (past ? 'not-allowed' : 'pointer') + ';' +
+                        'border:1px solid ' + (on ? 'var(--primary)' : 'var(--glass-border)') + ';' +
+                        'background:' + (on ? 'var(--primary)' : 'rgba(255,255,255,0.05)') + ';' +
+                        'color:' + (on ? 'var(--bg-color)' : '#fff') + ';' + (past ? 'opacity:0.3;' : '');
+                    html += `<button type="button" data-date="${k}" ${past ? 'disabled' : ''} style="${style}">${d}</button>`;
+                }
+                grid.innerHTML = html;
+                const upcoming = [...selected].filter(k => k >= todayKey).length;
+                summaryEl.textContent = upcoming + ' upcoming day' + (upcoming === 1 ? '' : 's') + ' selected';
+            }
+
+            grid.addEventListener('click', (e) => {
+                const btn = e.target.closest('button[data-date]');
+                if (!btn || btn.disabled) return;
+                const k = btn.dataset.date;
+                if (selected.has(k)) selected.delete(k); else selected.add(k);
+                statusEl.textContent = '';
+                render();
+            });
+            document.getElementById('avail-prev').addEventListener('click', () => {
+                viewM--; if (viewM < 0) { viewM = 11; viewY--; } render();
+            });
+            document.getElementById('avail-next').addEventListener('click', () => {
+                viewM++; if (viewM > 11) { viewM = 0; viewY++; } render();
+            });
+            document.getElementById('avail-clear').addEventListener('click', () => {
+                if (confirm('Clear all selected availability dates?')) { selected = new Set(); statusEl.textContent = ''; render(); }
+            });
+            document.getElementById('avail-save').addEventListener('click', async () => {
+                const saveBtn = document.getElementById('avail-save');
+                saveBtn.disabled = true;
+                statusEl.style.color = 'var(--primary)';
+                statusEl.textContent = 'Saving...';
+                try {
+                    const dates = [...selected].filter(k => k >= todayKey).sort();
+                    await ref.set({ dates: dates, updated: firebase.firestore.FieldValue.serverTimestamp() });
+                    selected = new Set(dates);
+                    statusEl.style.color = '#00ff88';
+                    statusEl.textContent = '✓ Availability saved!';
+                    render();
+                } catch (err) {
+                    console.error('Availability save error:', err);
+                    statusEl.style.color = '#ff003c';
+                    statusEl.textContent = 'Error saving: ' + err.message;
+                } finally {
+                    saveBtn.disabled = false;
+                }
+            });
+
+            render();
+            ref.get().then(doc => {
+                selected = new Set(doc.exists ? (doc.data().dates || []) : []);
+                render();
+            }).catch(err => {
+                console.error('Availability load error:', err);
+                statusEl.style.color = '#ff003c';
+                statusEl.textContent = 'Could not load saved availability: ' + err.message;
+            });
+        })();
     </script>
 </body>
 </html>
