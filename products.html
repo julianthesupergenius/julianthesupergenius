@@ -51,12 +51,22 @@
                             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem;">
                                 <div class="form-group" style="text-align: left;">
                                     <label for="babysit-date" style="display: block; margin-bottom: 0.3rem; color: var(--primary); font-size: 0.85rem;">Select Date</label>
-                                    <input type="date" id="babysit-date" class="form-input" required style="color-scheme: dark;">
+                                    <div style="position: relative;">
+                                        <style>#babysit-date::placeholder { color: #fff; opacity: 1; }</style>
+                                        <input type="text" id="babysit-date" class="form-input" placeholder="mm/dd/yyyy" autocomplete="off" readonly required style="cursor: pointer; color: #fff; padding-right: 2.6rem;">
+                                        <svg id="babysit-cal-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position: absolute; right: 0.9rem; top: 50%; transform: translateY(-50%); pointer-events: none;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                                        <div id="babysit-cal" style="display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; width: 290px; max-width: 90vw; background: #12122a; border: 1px solid var(--primary); border-radius: 14px; padding: 0.9rem; box-shadow: 0 10px 40px rgba(0,0,0,0.6);"></div>
+                                    </div>
                                     <p id="babysit-avail-hint" style="margin: 0.4rem 0 0 0; font-size: 0.75rem; color: #aaa; line-height: 1.4;"></p>
                                 </div>
                                 <div class="form-group" style="text-align: left;">
                                     <label for="babysit-time" style="display: block; margin-bottom: 0.3rem; color: var(--primary); font-size: 0.85rem;">Select Time</label>
-                                    <input type="time" id="babysit-time" class="form-input" required style="color-scheme: dark;">
+                                    <style>#babysit-time::placeholder { color: #fff; opacity: 1; }</style>
+                                    <div style="position: relative;">
+                                        <input type="text" id="babysit-time" class="form-input" placeholder="--:-- --" autocomplete="off" readonly required style="cursor: pointer; color: #fff; padding-right: 2.6rem;">
+                                        <svg id="babysit-time-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position: absolute; right: 0.9rem; top: 50%; transform: translateY(-50%); pointer-events: none;"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                                        <div id="babysit-time-cal" style="display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; width: 220px; max-width: 90vw; background: #12122a; border: 1px solid var(--primary); border-radius: 14px; padding: 0.9rem; box-shadow: 0 10px 40px rgba(0,0,0,0.6);"></div>
+                                    </div>
                                 </div>
                             </div>
                             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem; margin-top: 0.8rem;">
@@ -161,44 +171,181 @@
     <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-storage-compat.js"></script>
     <script src="firebase-config.js"></script>
     <script>
+        // Time picker popup: slots Julian marked available in the admin console are clickable, the rest are greyed out
         (function () {
-            if (typeof db === 'undefined') return;
-            const dateInput = document.getElementById('babysit-date');
-            const hint = document.getElementById('babysit-avail-hint');
-            if (!dateInput || !hint) return;
+            const timeInput = document.getElementById('babysit-time');
+            const cal = document.getElementById('babysit-time-cal');
+            const form = document.getElementById('babysitting-form');
+            if (!timeInput || !cal) return;
+            const card = timeInput.closest('.glass-card');
             const pad = n => String(n).padStart(2, '0');
+            const slots = [];
+            for (let h = 6; h <= 23; h++) { slots.push(pad(h) + ':00'); slots.push(pad(h) + ':30'); }
+            const label = k => { const [h, m] = k.split(':').map(Number); return (h % 12 || 12) + ':' + pad(m) + ' ' + (h >= 12 ? 'PM' : 'AM'); };
+            let available = null; // null = no restriction set yet -> every slot is open
+
+            function render() {
+                const sel = timeInput.dataset.time || '';
+                const anyOpen = available === null || available.length > 0;
+                let html = '<div style="text-align:center; color:var(--primary); font-weight:700; font-size:0.95rem; margin-bottom:0.6rem;">Select a time</div>';
+                if (!anyOpen) html += '<div style="text-align:center; color:#ff003c; font-size:0.8rem; margin-bottom:0.6rem;">No times are currently open.</div>';
+                html += '<div style="display:grid; grid-template-columns:repeat(2,1fr); gap:0.3rem; max-height:4.6rem; overflow-y:auto; padding-right:4px;">';
+                slots.forEach(k => {
+                    const open = available === null ? true : available.includes(k);
+                    const on = k === sel;
+                    const style = 'padding:0.45rem 0; border-radius:8px; font-size:0.78rem; font-weight:700; ' +
+                        'border:1px solid ' + (on ? 'var(--primary)' : (open ? 'rgba(0,240,255,0.35)' : 'transparent')) + '; ' +
+                        'background:' + (on ? 'var(--primary)' : (open ? 'rgba(255,255,255,0.07)' : 'transparent')) + '; ' +
+                        'color:' + (on ? 'var(--bg-color)' : (open ? '#fff' : '#555')) + '; ' +
+                        'cursor:' + (open ? 'pointer' : 'not-allowed') + ';' + (open ? '' : ' opacity:0.45;');
+                    html += '<button type="button" data-time="' + k + '" ' + (open ? '' : 'disabled') + ' style="' + style + '">' + label(k) + '</button>';
+                });
+                html += '</div>';
+                cal.innerHTML = html;
+            }
+            function openCal() {
+                render();
+                cal.style.display = 'block';
+                if (card) { card.style.position = 'relative'; card.style.zIndex = '30'; }
+            }
+            function closeCal() {
+                cal.style.display = 'none';
+                if (card) {
+                    const dateCal = document.getElementById('babysit-cal');
+                    if (!dateCal || dateCal.style.display !== 'block') card.style.zIndex = '';
+                }
+            }
+            timeInput.addEventListener('click', () => { cal.style.display === 'block' ? closeCal() : openCal(); });
+            timeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCal(); } });
+            document.addEventListener('click', (e) => {
+                if (!cal.contains(e.target) && e.target !== timeInput) closeCal();
+            });
+            cal.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const btn = e.target.closest('button[data-time]');
+                if (!btn || btn.disabled) return;
+                timeInput.value = label(btn.dataset.time); // shown like "2:30 PM" (also used in the booking email)
+                timeInput.dataset.time = btn.dataset.time;
+                closeCal();
+            });
+            if (form) form.addEventListener('reset', () => { timeInput.dataset.time = ''; setTimeout(closeCal, 0); });
+
+            if (typeof db !== 'undefined') {
+                db.collection('settings').doc('babysittingAvailability').get().then(doc => {
+                    if (doc.exists && Array.isArray(doc.data().times)) {
+                        available = doc.data().times;
+                        if (cal.style.display === 'block') render();
+                    }
+                }).catch(err => console.error('Could not load time availability:', err));
+            }
+        })();
+    </script>
+    <script>
+        (function () {
+            const dateInput = document.getElementById('babysit-date');
+            const cal = document.getElementById('babysit-cal');
+            const hint = document.getElementById('babysit-avail-hint');
+            const form = document.getElementById('babysitting-form');
+            if (!dateInput || !cal) return;
+            const card = dateInput.closest('.glass-card');
+            const pad = n => String(n).padStart(2, '0');
+            const keyOf = (y, m, d) => y + '-' + pad(m + 1) + '-' + pad(d);
             const t = new Date();
-            const todayKey = t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate());
-            dateInput.min = todayKey;
-            let available = null; // null = no restriction set yet
+            const todayKey = keyOf(t.getFullYear(), t.getMonth(), t.getDate());
+            const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+            let viewY = t.getFullYear();
+            let viewM = t.getMonth();
+            let available = null; // null = Julian hasn't set availability yet -> every future day is open
 
-            function pretty(k) {
-                const [y, m, d] = k.split('-').map(Number);
-                return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+            function isOpen(k) {
+                if (k < todayKey) return false;
+                return available === null ? true : available.includes(k);
             }
-            function check() {
-                if (available === null) { dateInput.setCustomValidity(''); return; }
-                if (dateInput.value && !available.includes(dateInput.value)) {
-                    dateInput.setCustomValidity('Julian is not available on that date. Please pick one of the listed available dates.');
-                } else {
-                    dateInput.setCustomValidity('');
+
+            function render() {
+                const sel = dateInput.value;
+                const first = new Date(viewY, viewM, 1).getDay();
+                const days = new Date(viewY, viewM + 1, 0).getDate();
+                let html = '<div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.6rem;">' +
+                    '<button type="button" data-nav="-1" style="background:none; border:1px solid var(--glass-border); color:#fff; border-radius:8px; padding:0.2rem 0.7rem; cursor:pointer;">&larr;</button>' +
+                    '<strong style="color:var(--primary); font-size:0.95rem;">' + months[viewM] + ' ' + viewY + '</strong>' +
+                    '<button type="button" data-nav="1" style="background:none; border:1px solid var(--glass-border); color:#fff; border-radius:8px; padding:0.2rem 0.7rem; cursor:pointer;">&rarr;</button>' +
+                    '</div><div style="display:grid; grid-template-columns:repeat(7,1fr); gap:0.25rem;">';
+                html += ['S','M','T','W','T','F','S'].map(d => '<div style="text-align:center; color:#888; font-size:0.7rem; padding:0.2rem 0;">' + d + '</div>').join('');
+                for (let i = 0; i < first; i++) html += '<div></div>';
+                for (let d = 1; d <= days; d++) {
+                    const k = keyOf(viewY, viewM, d);
+                    const open = isOpen(k);
+                    const on = k === sel;
+                    const style = 'padding:0.45rem 0; border-radius:8px; font-size:0.85rem; font-weight:700; ' +
+                        'border:1px solid ' + (on ? 'var(--primary)' : (open ? 'rgba(0,240,255,0.35)' : 'transparent')) + '; ' +
+                        'background:' + (on ? 'var(--primary)' : (open ? 'rgba(255,255,255,0.07)' : 'transparent')) + '; ' +
+                        'color:' + (on ? 'var(--bg-color)' : (open ? '#fff' : '#555')) + '; ' +
+                        'cursor:' + (open ? 'pointer' : 'not-allowed') + ';' + (open ? '' : ' opacity:0.45;');
+                    html += '<button type="button" data-date="' + k + '" ' + (open ? '' : 'disabled') + ' style="' + style + '">' + d + '</button>';
+                }
+                html += '</div>';
+                cal.innerHTML = html;
+            }
+
+            function openCal() {
+                if (dateInput.value) {
+                    const [y, m] = dateInput.value.split('-').map(Number);
+                    viewY = y; viewM = m - 1;
+                }
+                render();
+                cal.style.display = 'block';
+                if (card) { card.style.position = 'relative'; card.style.zIndex = '30'; }
+            }
+            function closeCal() {
+                cal.style.display = 'none';
+                if (card) {
+                    const timeCal = document.getElementById('babysit-time-cal');
+                    if (!timeCal || timeCal.style.display !== 'block') card.style.zIndex = '';
                 }
             }
-            dateInput.addEventListener('change', check);
-            dateInput.addEventListener('input', check);
 
-            db.collection('settings').doc('babysittingAvailability').get().then(doc => {
-                if (!doc.exists) return;
-                available = (doc.data().dates || []).filter(k => k >= todayKey).sort();
-                if (available.length === 0) {
-                    hint.textContent = 'No dates are currently open for babysitting. Please check back soon!';
-                    hint.style.color = '#ff003c';
-                    dateInput.setCustomValidity('No dates are currently available for babysitting.');
-                } else {
-                    hint.textContent = 'Available: ' + available.map(pretty).join(', ');
-                    check();
+            dateInput.addEventListener('click', () => { cal.style.display === 'block' ? closeCal() : openCal(); });
+            dateInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCal(); } });
+            document.addEventListener('click', (e) => {
+                if (!cal.contains(e.target) && e.target !== dateInput) closeCal();
+            });
+            cal.addEventListener('click', (e) => {
+                e.stopPropagation(); // clicks inside the popup must never count as "outside" clicks (render() replaces the clicked button)
+                const nav = e.target.closest('button[data-nav]');
+                if (nav) {
+                    viewM += Number(nav.dataset.nav);
+                    if (viewM < 0) { viewM = 11; viewY--; }
+                    if (viewM > 11) { viewM = 0; viewY++; }
+                    render();
+                    return;
                 }
-            }).catch(err => console.error('Could not load availability:', err));
+                const btn = e.target.closest('button[data-date]');
+                if (!btn || btn.disabled) return;
+                dateInput.value = btn.dataset.date; // stays YYYY-MM-DD for the booking email
+                dateInput.setCustomValidity('');
+                closeCal();
+            });
+            if (form) form.addEventListener('reset', () => { setTimeout(closeCal, 0); });
+
+            // Load the days Julian marked available in the admin console
+            if (typeof db !== 'undefined') {
+                db.collection('settings').doc('babysittingAvailability').get().then(doc => {
+                    if (!doc.exists) return;
+                    available = (doc.data().dates || []).filter(k => k >= todayKey).sort();
+                    if (available.length === 0) {
+                        if (hint) {
+                            hint.textContent = 'No dates are currently open for babysitting. Please check back soon!';
+                            hint.style.color = '#ff003c';
+                        }
+                    } else {
+                        // Jump the calendar to the first available month
+                        const [y, m] = available[0].split('-').map(Number);
+                        viewY = y; viewM = m - 1;
+                    }
+                    if (cal.style.display === 'block') render();
+                }).catch(err => console.error('Could not load availability:', err));
+            }
         })();
     </script>
     <script>

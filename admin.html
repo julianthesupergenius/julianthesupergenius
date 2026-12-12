@@ -78,6 +78,16 @@
 
                 <div id="avail-grid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.4rem; max-width: 420px; margin: 0 auto 1.2rem auto;"></div>
 
+                <hr class="divider">
+                <h4 style="color: var(--primary); margin: 1rem 0 0.4rem 0; font-size: 1.1rem; text-align: center;">Available Times</h4>
+                <p style="margin-bottom: 1rem; font-size: 0.85rem; color: #aaa; text-align: center;">Click the time slots you can start babysitting. These apply to every available day.</p>
+                <div id="avail-time-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 0.4rem; max-width: 520px; margin: 0 auto 0.8rem auto;"></div>
+                <div style="display: flex; justify-content: center; gap: 0.8rem; margin-bottom: 1.4rem;">
+                    <button type="button" id="avail-times-all" class="cta-button" style="padding: 0.4rem 1rem; font-size: 0.8rem;">Select All Times</button>
+                    <button type="button" id="avail-times-none" class="cta-button" style="padding: 0.4rem 1rem; font-size: 0.8rem; border-color: #ff003c; color: #ff003c;">Clear Times</button>
+                </div>
+
+                <hr class="divider" style="margin: 0 0 1.4rem 0;">
                 <div style="display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 1rem;">
                     <button type="button" id="avail-save" class="cta-button" style="padding: 0.75rem 1.8rem; font-size: 0.9rem;">Save Availability</button>
                     <button type="button" id="avail-clear" class="cta-button" style="padding: 0.75rem 1.8rem; font-size: 0.9rem; border-color: #ff003c; color: #ff003c;">Clear All</button>
@@ -206,6 +216,34 @@
             let viewY = today.getFullYear();
             let viewM = today.getMonth();
             let selected = new Set();
+
+            // ----- Available time slots (every 30 min, 6:00 AM - 11:30 PM) -----
+            const slots = [];
+            for (let h = 6; h <= 23; h++) { slots.push(pad(h) + ':00'); slots.push(pad(h) + ':30'); }
+            const slotLabel = k => { const [h, m] = k.split(':').map(Number); return (h % 12 || 12) + ':' + pad(m) + ' ' + (h >= 12 ? 'PM' : 'AM'); };
+            let selectedTimes = new Set(slots); // default: all times open
+            const timeGrid = document.getElementById('avail-time-grid');
+            function renderTimes() {
+                timeGrid.innerHTML = slots.map(k => {
+                    const on = selectedTimes.has(k);
+                    const style = 'padding:0.5rem 0; border-radius:8px; font-size:0.8rem; font-weight:700; cursor:pointer;' +
+                        'border:1px solid ' + (on ? 'var(--primary)' : 'var(--glass-border)') + ';' +
+                        'background:' + (on ? 'var(--primary)' : 'rgba(255,255,255,0.05)') + ';' +
+                        'color:' + (on ? 'var(--bg-color)' : '#fff') + ';';
+                    return `<button type="button" data-time="${k}" style="${style}">${slotLabel(k)}</button>`;
+                }).join('');
+            }
+            timeGrid.addEventListener('click', (e) => {
+                const btn = e.target.closest('button[data-time]');
+                if (!btn) return;
+                const k = btn.dataset.time;
+                if (selectedTimes.has(k)) selectedTimes.delete(k); else selectedTimes.add(k);
+                statusEl.textContent = '';
+                renderTimes();
+            });
+            document.getElementById('avail-times-all').addEventListener('click', () => { selectedTimes = new Set(slots); renderTimes(); });
+            document.getElementById('avail-times-none').addEventListener('click', () => { selectedTimes = new Set(); renderTimes(); });
+            renderTimes();
             const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
             function render() {
@@ -254,7 +292,7 @@
                 statusEl.textContent = 'Saving...';
                 try {
                     const dates = [...selected].filter(k => k >= todayKey).sort();
-                    await ref.set({ dates: dates, updated: firebase.firestore.FieldValue.serverTimestamp() });
+                    await ref.set({ dates: dates, times: slots.filter(s => selectedTimes.has(s)), updated: firebase.firestore.FieldValue.serverTimestamp() });
                     selected = new Set(dates);
                     statusEl.style.color = '#00ff88';
                     statusEl.textContent = '✓ Availability saved!';
@@ -271,6 +309,9 @@
             render();
             ref.get().then(doc => {
                 selected = new Set(doc.exists ? (doc.data().dates || []) : []);
+                // Older saves have no "times" field -> treat every time as open until you change it
+                selectedTimes = new Set(doc.exists && Array.isArray(doc.data().times) ? doc.data().times : slots);
+                renderTimes();
                 render();
             }).catch(err => {
                 console.error('Availability load error:', err);
