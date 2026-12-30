@@ -79,8 +79,8 @@
                 <div id="avail-grid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.4rem; max-width: 420px; margin: 0 auto 1.2rem auto;"></div>
 
                 <hr class="divider">
-                <h4 style="color: var(--primary); margin: 1rem 0 0.4rem 0; font-size: 1.1rem; text-align: center;">Available Times</h4>
-                <p style="margin-bottom: 1rem; font-size: 0.85rem; color: #aaa; text-align: center;">Click the time slots you can start babysitting. These apply to every available day.</p>
+                <h4 id="avail-time-title" style="color: var(--primary); margin: 1rem 0 0.4rem 0; font-size: 1.1rem; text-align: center;">Available Times</h4>
+                <p id="avail-time-help" style="margin-bottom: 1rem; font-size: 0.85rem; color: #aaa; text-align: center;">Hover over a date above to see and edit the times for that day.</p>
                 <div id="avail-time-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 0.4rem; max-width: 520px; margin: 0 auto 0.8rem auto;"></div>
                 <div style="display: flex; justify-content: center; gap: 0.8rem; margin-bottom: 1.4rem;">
                     <button type="button" id="avail-times-all" class="cta-button" style="padding: 0.4rem 1rem; font-size: 0.8rem;">Select All Times</button>
@@ -94,6 +94,45 @@
                 </div>
                 <p id="avail-status" style="text-align: center; margin: 1rem 0 0 0; font-weight: bold; min-height: 1.5rem;"></p>
                 <p id="avail-summary" style="text-align: center; color: #aaa; font-size: 0.85rem; margin: 0.5rem 0 0 0;"></p>
+            </div>
+                    <!-- Manage Apps (Software Lab downloads) -->
+            <div class="glass-card" style="margin-top: 2rem; text-align: left;">
+                <h3>Software Lab Downloads</h3>
+                <p style="margin-bottom: 1.5rem; font-size: 0.95rem;">Add apps and code for people to download on the Software Lab page. Each app is a card with its own description and versions.</p>
+
+                <form id="app-create-form" class="email-form">
+                    <div class="form-group">
+                        <label for="app-name" style="display: block; margin-bottom: 0.4rem; color: var(--primary);">App Name</label>
+                        <input type="text" id="app-name" class="form-input" placeholder="e.g., Genius Calculator" required>
+                    </div>
+                    <div class="form-group" style="margin-top: 1rem;">
+                        <label for="app-desc" style="display: block; margin-bottom: 0.4rem; color: var(--primary);">Description</label>
+                        <textarea id="app-desc" class="form-input" rows="3" placeholder="What does it do?" required></textarea>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 0.8rem; margin-top: 1rem;">
+                        <div class="form-group">
+                            <label for="app-version" style="display: block; margin-bottom: 0.4rem; color: var(--primary);">First Version</label>
+                            <input type="text" id="app-version" class="form-input" placeholder="1.0.0" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="app-notes" style="display: block; margin-bottom: 0.4rem; color: var(--primary);">Release Notes (optional)</label>
+                            <input type="text" id="app-notes" class="form-input" placeholder="Initial release">
+                        </div>
+                    </div>
+                    <div class="form-group" style="margin-top: 1rem;">
+                        <label for="app-file" style="display: block; margin-bottom: 0.4rem; color: var(--primary);">File (zip, exe, code, etc.)</label>
+                        <input type="file" id="app-file" class="form-input" required>
+                    </div>
+                    <button type="submit" id="app-create-btn" class="cta-button" style="margin-top: 1.5rem;">Create App Card</button>
+                    <p id="app-create-status" style="margin: 1rem 0 0 0; font-weight: bold; min-height: 1.5rem;"></p>
+                </form>
+
+                <hr class="divider">
+
+                <h3 style="margin-top: 1.5rem;">Manage Existing Apps</h3>
+                <div id="apps-admin-list" style="margin-top: 1rem;">
+                    <p>Loading apps...</p>
+                </div>
             </div>
         </main>
     </div>
@@ -221,28 +260,48 @@
             const slots = [];
             for (let h = 6; h <= 23; h++) { slots.push(pad(h) + ':00'); slots.push(pad(h) + ':30'); }
             const slotLabel = k => { const [h, m] = k.split(':').map(Number); return (h % 12 || 12) + ':' + pad(m) + ' ' + (h >= 12 ? 'PM' : 'AM'); };
-            let selectedTimes = new Set(slots); // default: all times open
+            let timesByDate = {};   // "YYYY-MM-DD" -> ["08:00", ...] for dates you have customised
+            let globalTimes = null; // older saves had one list shared by every day
+            let activeDate = null;  // the date you last hovered or clicked
+            const timesFor = k => new Set(timesByDate[k] || (Array.isArray(globalTimes) ? globalTimes : slots));
+            const prettyDate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
             const timeGrid = document.getElementById('avail-time-grid');
             function renderTimes() {
+                const titleEl = document.getElementById('avail-time-title');
+                const helpEl = document.getElementById('avail-time-help');
+                const enabled = !!(activeDate && selected.has(activeDate));
+                if (!activeDate) {
+                    titleEl.textContent = 'Available Times';
+                    helpEl.textContent = 'Hover over a date above to see and edit the times for that day.';
+                } else {
+                    titleEl.textContent = 'Times for ' + prettyDate(activeDate);
+                    helpEl.textContent = enabled
+                        ? 'Click the time slots you can start babysitting on this day. Hover another date to switch days.'
+                        : 'This day is not marked available. Click it in the calendar to make it available, then choose its times.';
+                }
+                const selectedTimes = activeDate ? timesFor(activeDate) : new Set();
                 timeGrid.innerHTML = slots.map(k => {
                     const on = selectedTimes.has(k);
-                    const style = 'padding:0.5rem 0; border-radius:8px; font-size:0.8rem; font-weight:700; cursor:pointer;' +
+                    const style = 'padding:0.5rem 0; border-radius:8px; font-size:0.8rem; font-weight:700; cursor:' + (enabled ? 'pointer' : 'not-allowed') + ';' + (enabled ? '' : 'opacity:0.35;') +
                         'border:1px solid ' + (on ? 'var(--primary)' : 'var(--glass-border)') + ';' +
                         'background:' + (on ? 'var(--primary)' : 'rgba(255,255,255,0.05)') + ';' +
                         'color:' + (on ? 'var(--bg-color)' : '#fff') + ';';
-                    return `<button type="button" data-time="${k}" style="${style}">${slotLabel(k)}</button>`;
+                    return `<button type="button" data-time="${k}" ${enabled ? '' : 'disabled'} style="${style}">${slotLabel(k)}</button>`;
                 }).join('');
             }
             timeGrid.addEventListener('click', (e) => {
                 const btn = e.target.closest('button[data-time]');
                 if (!btn) return;
                 const k = btn.dataset.time;
-                if (selectedTimes.has(k)) selectedTimes.delete(k); else selectedTimes.add(k);
+                if (!activeDate || !selected.has(activeDate) || btn.disabled) return;
+                const set = timesFor(activeDate);
+                if (set.has(k)) set.delete(k); else set.add(k);
+                timesByDate[activeDate] = slots.filter(s => set.has(s));
                 statusEl.textContent = '';
                 renderTimes();
             });
-            document.getElementById('avail-times-all').addEventListener('click', () => { selectedTimes = new Set(slots); renderTimes(); });
-            document.getElementById('avail-times-none').addEventListener('click', () => { selectedTimes = new Set(); renderTimes(); });
+            document.getElementById('avail-times-all').addEventListener('click', () => { if (activeDate && selected.has(activeDate)) { timesByDate[activeDate] = slots.slice(); renderTimes(); } });
+            document.getElementById('avail-times-none').addEventListener('click', () => { if (activeDate && selected.has(activeDate)) { timesByDate[activeDate] = []; renderTimes(); } });
             renderTimes();
             const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
@@ -260,7 +319,7 @@
                     const style = 'padding:0.6rem 0; border-radius:8px; font-size:0.9rem; font-weight:700; cursor:' + (past ? 'not-allowed' : 'pointer') + ';' +
                         'border:1px solid ' + (on ? 'var(--primary)' : 'var(--glass-border)') + ';' +
                         'background:' + (on ? 'var(--primary)' : 'rgba(255,255,255,0.05)') + ';' +
-                        'color:' + (on ? 'var(--bg-color)' : '#fff') + ';' + (past ? 'opacity:0.3;' : '');
+                        'color:' + (on ? 'var(--bg-color)' : '#fff') + ';' + (past ? 'opacity:0.3;' : '') + (k === activeDate ? 'box-shadow:0 0 0 2px #fff;' : '');
                     html += `<button type="button" data-date="${k}" ${past ? 'disabled' : ''} style="${style}">${d}</button>`;
                 }
                 grid.innerHTML = html;
@@ -268,11 +327,21 @@
                 summaryEl.textContent = upcoming + ' upcoming day' + (upcoming === 1 ? '' : 's') + ' selected';
             }
 
+            // Hovering a date makes it the active date; the times below then belong to that date
+            grid.addEventListener('mouseover', (e) => {
+                const b = e.target.closest('button[data-date]');
+                if (!b || b.disabled || b.dataset.date === activeDate) return;
+                activeDate = b.dataset.date;
+                renderTimes();
+                render();
+            });
             grid.addEventListener('click', (e) => {
                 const btn = e.target.closest('button[data-date]');
                 if (!btn || btn.disabled) return;
                 const k = btn.dataset.date;
                 if (selected.has(k)) selected.delete(k); else selected.add(k);
+                activeDate = k;
+                renderTimes();
                 statusEl.textContent = '';
                 render();
             });
@@ -292,8 +361,13 @@
                 statusEl.textContent = 'Saving...';
                 try {
                     const dates = [...selected].filter(k => k >= todayKey).sort();
-                    await ref.set({ dates: dates, times: slots.filter(s => selectedTimes.has(s)), updated: firebase.firestore.FieldValue.serverTimestamp() });
+                    const byDate = {};
+                    dates.forEach(k => { byDate[k] = slots.filter(s => timesFor(k).has(s)); });
+                    await ref.set({ dates: dates, timesByDate: byDate, updated: firebase.firestore.FieldValue.serverTimestamp() });
                     selected = new Set(dates);
+                    timesByDate = byDate;
+                    globalTimes = null;
+                    renderTimes();
                     statusEl.style.color = '#00ff88';
                     statusEl.textContent = '✓ Availability saved!';
                     render();
@@ -310,13 +384,225 @@
             ref.get().then(doc => {
                 selected = new Set(doc.exists ? (doc.data().dates || []) : []);
                 // Older saves have no "times" field -> treat every time as open until you change it
-                selectedTimes = new Set(doc.exists && Array.isArray(doc.data().times) ? doc.data().times : slots);
+                timesByDate = (doc.exists && doc.data().timesByDate) || {};
+                globalTimes = doc.exists && Array.isArray(doc.data().times) ? doc.data().times : null;
                 renderTimes();
                 render();
             }).catch(err => {
                 console.error('Availability load error:', err);
                 statusEl.style.color = '#ff003c';
                 statusEl.textContent = 'Could not load saved availability: ' + err.message;
+            });
+        })();
+    </script>
+    <script>
+        // ===== Software Lab: manage app cards (Firestore collection "apps") =====
+        (function () {
+            if (typeof db === 'undefined') return;
+            const CLOUD_URL = 'https://api.cloudinary.com/v1_1/j4eh5zvd/auto/upload';
+            const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            const listEl = document.getElementById('apps-admin-list');
+            const createForm = document.getElementById('app-create-form');
+            const createBtn = document.getElementById('app-create-btn');
+            const createStatus = document.getElementById('app-create-status');
+            const todayISO = () => new Date().toISOString().slice(0, 10);
+            let apps = {}; // id -> data
+
+            // Upload to Cloudinary (free, no credit card); returns the download URL
+            async function uploadFile(file) {
+                const fd = new FormData();
+                fd.append('file', file);
+                fd.append('upload_preset', 'super genius');
+                const res = await fetch(CLOUD_URL, { method: 'POST', body: fd });
+                const data = await res.json();
+                if (data.error) throw new Error(data.error.message);
+                return data.secure_url;
+            }
+
+            function setStatus(el, msg, color) { el.style.color = color; el.textContent = msg; }
+
+            // ---- Create a new app card ----
+            createForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const file = document.getElementById('app-file').files[0];
+                if (!file) return;
+                createBtn.disabled = true;
+                setStatus(createStatus, 'Uploading file...', '#00f0ff');
+                try {
+                    const fileUrl = await uploadFile(file);
+                    setStatus(createStatus, 'Saving app...', '#00f0ff');
+                    await db.collection('apps').add({
+                        name: document.getElementById('app-name').value.trim(),
+                        description: document.getElementById('app-desc').value.trim(),
+                        versions: [{
+                            version: document.getElementById('app-version').value.trim(),
+                            notes: document.getElementById('app-notes').value.trim(),
+                            fileUrl: fileUrl,
+                            fileName: file.name,
+                            date: todayISO()
+                        }],
+                        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    setStatus(createStatus, '✓ App card created! It is now on the Software Lab page.', '#00ff88');
+                    createForm.reset();
+                } catch (err) {
+                    console.error('Create app error:', err);
+                    setStatus(createStatus, 'Error: ' + err.message, '#ff003c');
+                } finally {
+                    createBtn.disabled = false;
+                }
+            });
+
+            // ---- Render the manage list ----
+            const smallBtn = 'font-size: 0.8rem; padding: 0.4rem 0.9rem;';
+            const dangerBtn = 'font-size: 0.8rem; padding: 0.4rem 0.9rem; border-color: #ff003c; color: #ff003c;';
+
+            function renderList(docs) {
+                if (docs.length === 0) {
+                    listEl.innerHTML = '<p>No apps yet. Create one above.</p>';
+                    return;
+                }
+                let html = '';
+                docs.forEach(doc => {
+                    const app = doc.data();
+                    const vers = app.versions || [];
+                    const verRows = vers.slice().map((v, i) => ({ v, i })).reverse().map(({ v, i }) => `
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; padding: 0.5rem 0; border-top: 1px solid var(--glass-border);">
+                            <div style="min-width: 0;">
+                                <strong style="color: #fff;">${esc(v.version)}</strong>
+                                <span style="color: #888; font-size: 0.8rem;"> ${esc(v.date || '')}</span>
+                                ${v.notes ? `<div style="color: #aaa; font-size: 0.8rem;">${esc(v.notes)}</div>` : ''}
+                                <a href="${esc(v.fileUrl)}" target="_blank" rel="noopener" style="color: var(--primary); font-size: 0.8rem; word-break: break-all;">${esc(v.fileName || 'file')}</a>
+                            </div>
+                            <button type="button" class="cta-button" data-act="del-version" data-id="${doc.id}" data-index="${i}" style="${dangerBtn} flex: 0 0 auto;">Delete</button>
+                        </div>`).join('');
+                    html += `
+                    <div class="app-admin-item" data-id="${doc.id}" style="margin-bottom: 1.2rem; padding: 1.2rem; background: rgba(0,0,0,0.2); border-radius: 12px; border: 1px solid var(--glass-border);">
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.8rem;">
+                            <div style="flex: 1 1 260px; min-width: 0;">
+                                <h4 style="color: var(--primary); margin: 0 0 0.3rem 0; font-size: 1.2rem;">${esc(app.name)}</h4>
+                                <p style="color: #ccc; font-size: 0.9rem; margin: 0; white-space: pre-line;">${esc(app.description)}</p>
+                            </div>
+                            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                                <button type="button" class="cta-button" data-act="toggle-edit" data-id="${doc.id}" style="${smallBtn}">Edit</button>
+                                <button type="button" class="cta-button" data-act="toggle-ver" data-id="${doc.id}" style="${smallBtn}">Add Version</button>
+                                <button type="button" class="cta-button" data-act="del-app" data-id="${doc.id}" style="${dangerBtn}">Delete App</button>
+                            </div>
+                        </div>
+
+                        <div id="edit-${doc.id}" style="display: none; margin-top: 1rem; padding: 1rem; border: 1px dashed var(--glass-border); border-radius: 10px;">
+                            <label style="display: block; margin-bottom: 0.3rem; color: var(--primary); font-size: 0.85rem;">App Name</label>
+                            <input type="text" id="edit-name-${doc.id}" class="form-input" value="${esc(app.name)}">
+                            <label style="display: block; margin: 0.8rem 0 0.3rem 0; color: var(--primary); font-size: 0.85rem;">Description</label>
+                            <textarea id="edit-desc-${doc.id}" class="form-input" rows="3">${esc(app.description)}</textarea>
+                            <div style="margin-top: 0.8rem; display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;">
+                                <button type="button" class="cta-button" data-act="save-edit" data-id="${doc.id}" style="${smallBtn}">Save Changes</button>
+                                <span id="edit-status-${doc.id}" style="font-weight: bold; font-size: 0.85rem;"></span>
+                            </div>
+                        </div>
+
+                        <div id="ver-${doc.id}" style="display: none; margin-top: 1rem; padding: 1rem; border: 1px dashed var(--glass-border); border-radius: 10px;">
+                            <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 0.8rem;">
+                                <div>
+                                    <label style="display: block; margin-bottom: 0.3rem; color: var(--primary); font-size: 0.85rem;">New Version</label>
+                                    <input type="text" id="ver-label-${doc.id}" class="form-input" placeholder="1.1.0">
+                                </div>
+                                <div>
+                                    <label style="display: block; margin-bottom: 0.3rem; color: var(--primary); font-size: 0.85rem;">Release Notes (optional)</label>
+                                    <input type="text" id="ver-notes-${doc.id}" class="form-input" placeholder="What changed?">
+                                </div>
+                            </div>
+                            <label style="display: block; margin: 0.8rem 0 0.3rem 0; color: var(--primary); font-size: 0.85rem;">File</label>
+                            <input type="file" id="ver-file-${doc.id}" class="form-input">
+                            <div style="margin-top: 0.8rem; display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;">
+                                <button type="button" class="cta-button" data-act="add-ver" data-id="${doc.id}" style="${smallBtn}">Upload &amp; Add Version</button>
+                                <span id="ver-status-${doc.id}" style="font-weight: bold; font-size: 0.85rem;"></span>
+                            </div>
+                        </div>
+
+                        <div style="margin-top: 1rem;">
+                            <div style="color: #888; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 0.3rem;">Versions (${vers.length})</div>
+                            ${verRows || '<p style="color: #888; font-size: 0.85rem; margin: 0;">No versions yet.</p>'}
+                        </div>
+                    </div>`;
+                });
+                listEl.innerHTML = html;
+            }
+
+            // ---- Button actions (event delegation) ----
+            listEl.addEventListener('click', async (e) => {
+                const btn = e.target.closest('button[data-act]');
+                if (!btn) return;
+                const act = btn.dataset.act;
+                const id = btn.dataset.id;
+                const app = apps[id];
+                if (!app) return;
+                const ref = db.collection('apps').doc(id);
+
+                try {
+                    if (act === 'toggle-edit' || act === 'toggle-ver') {
+                        const panel = document.getElementById((act === 'toggle-edit' ? 'edit-' : 'ver-') + id);
+                        panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+
+                    } else if (act === 'save-edit') {
+                        const name = document.getElementById('edit-name-' + id).value.trim();
+                        const description = document.getElementById('edit-desc-' + id).value.trim();
+                        const st = document.getElementById('edit-status-' + id);
+                        if (!name || !description) { setStatus(st, 'Name and description are required.', '#ff003c'); return; }
+                        btn.disabled = true;
+                        setStatus(st, 'Saving...', '#00f0ff');
+                        await ref.update({ name: name, description: description });
+                        // the live snapshot re-renders the list after saving
+
+                    } else if (act === 'add-ver') {
+                        const st = document.getElementById('ver-status-' + id);
+                        const label = document.getElementById('ver-label-' + id).value.trim();
+                        const notes = document.getElementById('ver-notes-' + id).value.trim();
+                        const file = document.getElementById('ver-file-' + id).files[0];
+                        if (!label || !file) { setStatus(st, 'A version number and a file are required.', '#ff003c'); return; }
+                        if ((app.versions || []).some(v => v.version === label)) {
+                            setStatus(st, 'Version "' + label + '" already exists. Use a new version number.', '#ff003c');
+                            return;
+                        }
+                        btn.disabled = true;
+                        setStatus(st, 'Uploading file...', '#00f0ff');
+                        const fileUrl = await uploadFile(file);
+                        setStatus(st, 'Saving...', '#00f0ff');
+                        await ref.update({
+                            versions: firebase.firestore.FieldValue.arrayUnion({
+                                version: label, notes: notes, fileUrl: fileUrl, fileName: file.name, date: todayISO()
+                            })
+                        });
+
+                    } else if (act === 'del-version') {
+                        const index = Number(btn.dataset.index);
+                        const v = (app.versions || [])[index];
+                        if (!v) return;
+                        if (confirm('Delete version "' + v.version + '" of ' + app.name + '? This cannot be undone.')) {
+                            const next = (app.versions || []).filter((_, i) => i !== index);
+                            await ref.update({ versions: next });
+                        }
+
+                    } else if (act === 'del-app') {
+                        if (confirm('Delete the entire "' + app.name + '" card and all its versions? This cannot be undone.')) {
+                            await ref.delete();
+                            // Note: uploaded files stay in Cloudinary; only the card is removed.
+                        }
+                    }
+                } catch (err) {
+                    console.error('App action error:', err);
+                    alert('Error: ' + err.message);
+                    btn.disabled = false;
+                }
+            });
+
+            db.collection('apps').orderBy('timestamp', 'desc').onSnapshot((snapshot) => {
+                apps = {};
+                snapshot.forEach(doc => { apps[doc.id] = doc.data(); });
+                renderList(snapshot.docs);
+            }, (err) => {
+                console.error('Error loading apps:', err);
+                listEl.innerHTML = '<p style="color: #ff003c;">Could not load apps: ' + esc(err.message) + '</p>';
             });
         })();
     </script>

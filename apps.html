@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Genius Software Lab - Julian The Super Genius</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;700;900&display=swap" rel="stylesheet">
+
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-storage-compat.js"></script>
+    <script src="firebase-config.js"></script>
+</head>
+<body>
+    <div class="background-animation"></div>
+    <div class="container" style="max-width: 1200px; margin-top: 0.5rem; padding-top: 1rem;">
+        <header>
+            <h1 class="glitch" data-text="SOFTWARE LAB">SOFTWARE LAB</h1>
+            <h2 class="subtitle">APPS, TOOLS &amp; SOURCE CODE</h2>
+        </header>
+
+        <main>
+            <div id="apps-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 2rem; align-items: stretch;">
+                <p id="apps-loading" style="grid-column: 1 / -1; color: #aaa;">Loading downloads...</p>
+            </div>
+
+            <!-- Standalone Bottom Navigation Bar -->
+            <div style="text-align: center; margin-top: 4rem; padding-top: 2rem; border-top: 1px solid var(--glass-border); padding-bottom: 3rem;">
+                <a href="products.html" class="cta-button" style="text-decoration: none; display: inline-block; padding: 1.2rem 3.5rem; font-size: 1.2rem; letter-spacing: 0.12em; box-shadow: 0 0 25px rgba(0, 240, 255, 0.25);">&larr; Back to all Products</a>
+            </div>
+        </main>
+    </div>
+
+    <script src="script.js"></script>
+    <script>
+        const grid = document.getElementById('apps-grid');
+        const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        let apps = {}; // id -> data
+
+        // Cloudinary: ask for the file as an attachment so the browser downloads it instead of opening it
+        function downloadUrl(url) {
+            if (!url) return '#';
+            if (url.indexOf('/upload/') !== -1 && url.indexOf('fl_attachment') === -1) {
+                return url.replace('/upload/', '/upload/fl_attachment/');
+            }
+            return url;
+        }
+
+        function prettyDate(iso) {
+            if (!iso) return '';
+            const [y, m, d] = iso.split('-').map(Number);
+            if (!y) return '';
+            return new Date(y, m - 1, d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+        }
+
+        // Newest version first
+        function versionsOf(app) {
+            return (app.versions || []).slice().reverse();
+        }
+
+        function render(docs) {
+            if (docs.length === 0) {
+                grid.innerHTML = '<p style="grid-column: 1 / -1; color: #aaa;">No downloads are available yet. Check back soon!</p>';
+                return;
+            }
+            let html = '';
+            docs.forEach(doc => {
+                const app = doc.data();
+                apps[doc.id] = app;
+                const vers = versionsOf(app);
+                const options = vers.map((v, i) =>
+                    `<option value="${i}">${esc(v.version)}${v.date ? ' — ' + esc(prettyDate(v.date)) : ''}${i === 0 ? ' (latest)' : ''}</option>`).join('');
+                html += `
+                <div class="glass-card" style="padding: 2rem; display: flex; flex-direction: column; justify-content: space-between; text-align: left;">
+                    <div>
+                        <h3 style="margin-bottom: 0.5rem; font-size: 1.5rem;">${esc(app.name)}</h3>
+                        <p style="font-size: 0.95rem; color: #ccc; margin-bottom: 1.2rem; white-space: pre-line;">${esc(app.description)}</p>
+                        ${vers.length ? `
+                        <label style="display: block; margin-bottom: 0.3rem; color: var(--primary); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700;">Version</label>
+                        <select class="form-input version-select" data-id="${doc.id}" style="color-scheme: dark; cursor: pointer;">${options}</select>
+                        <p class="version-notes" id="notes-${doc.id}" style="font-size: 0.85rem; color: #aaa; margin: 0.8rem 0 0 0; white-space: pre-line;"></p>
+                        ` : `<p style="color: #ff003c; font-size: 0.9rem;">No versions available yet.</p>`}
+                    </div>
+                    <div style="margin-top: 1.5rem;">
+                        <a id="dl-${doc.id}" class="cta-button" href="#" target="_blank" rel="noopener"
+                            style="display: block; text-align: center; text-decoration: none; width: 100%; padding: 0.75rem 1.5rem; font-size: 0.95rem; ${vers.length ? '' : 'pointer-events: none; opacity: 0.4;'}">&darr; Download</a>
+                    </div>
+                </div>`;
+            });
+            grid.innerHTML = html;
+            docs.forEach(doc => selectVersion(doc.id, 0));
+        }
+
+        function selectVersion(id, index) {
+            const app = apps[id];
+            if (!app) return;
+            const v = versionsOf(app)[index];
+            const link = document.getElementById('dl-' + id);
+            const notes = document.getElementById('notes-' + id);
+            if (!v || !link) return;
+            link.href = downloadUrl(v.fileUrl);
+            if (v.fileName) link.setAttribute('download', v.fileName); else link.removeAttribute('download');
+            if (notes) notes.textContent = v.notes ? v.notes : '';
+        }
+
+        grid.addEventListener('change', (e) => {
+            const sel = e.target.closest('.version-select');
+            if (sel) selectVersion(sel.dataset.id, Number(sel.value));
+        });
+
+        if (typeof db !== 'undefined') {
+            db.collection('apps').orderBy('timestamp', 'desc').onSnapshot((snapshot) => {
+                apps = {};
+                render(snapshot.docs);
+            }, (err) => {
+                console.error('Error loading apps:', err);
+                grid.innerHTML = '<p style="grid-column: 1 / -1; color: #ff003c;">Could not load downloads right now. Please try again later.</p>';
+            });
+        } else {
+            grid.innerHTML = '<p style="grid-column: 1 / -1; color: #ff003c;">Could not load downloads right now.</p>';
+        }
+    </script>
+</body>
+</html>

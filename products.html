@@ -161,6 +161,16 @@
                     </div>
                 </div>
             </div>
+                    <!-- Genius Software Lab (downloads) -->
+            <div class="glass-card" style="max-width: 1130px; margin: 2rem auto 0 auto; padding: 2.2rem; text-align: left;">
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1.5rem;">
+                    <div style="flex: 1 1 420px;">
+                        <h3 style="margin-bottom: 0.5rem;">Genius Software Lab</h3>
+                        <p style="font-size: 0.95rem; margin: 0; color: #ccc;">Downloadable apps, tools, and source code built by a Super Genius. Pick a project, choose your version, and download it.</p>
+                    </div>
+                    <a href="apps.html" class="cta-button" style="display: inline-block; text-align: center; text-decoration: none; padding: 0.75rem 1.8rem; font-size: 0.9rem; flex: 0 0 auto;">Browse Downloads &rarr;</a>
+                </div>
+            </div>
         </main>
     </div>
 
@@ -182,16 +192,28 @@
             const slots = [];
             for (let h = 6; h <= 23; h++) { slots.push(pad(h) + ':00'); slots.push(pad(h) + ':30'); }
             const label = k => { const [h, m] = k.split(':').map(Number); return (h % 12 || 12) + ':' + pad(m) + ' ' + (h >= 12 ? 'PM' : 'AM'); };
-            let available = null; // null = no restriction set yet -> every slot is open
+            const dateInput = document.getElementById('babysit-date');
+            let byDate = {};        // "YYYY-MM-DD" -> available times for that day
+            let globalTimes = null; // older saves had one list for every day
+            // Times open on the currently chosen date ([] until a date is chosen)
+            function currentAvailable() {
+                const k = dateInput ? dateInput.value : '';
+                if (!k) return [];
+                if (byDate[k]) return byDate[k];
+                if (Array.isArray(globalTimes)) return globalTimes;
+                return slots;
+            }
 
             function render() {
                 const sel = timeInput.dataset.time || '';
-                const anyOpen = available === null || available.length > 0;
+                const available = currentAvailable();
+                const hasDate = !!(dateInput && dateInput.value);
+                const anyOpen = available.length > 0;
                 let html = '<div style="text-align:center; color:var(--primary); font-weight:700; font-size:0.95rem; margin-bottom:0.6rem;">Select a time</div>';
-                if (!anyOpen) html += '<div style="text-align:center; color:#ff003c; font-size:0.8rem; margin-bottom:0.6rem;">No times are currently open.</div>';
+                if (!anyOpen) html += '<div style="text-align:center; color:#ff003c; font-size:0.8rem; margin-bottom:0.6rem;">' + (hasDate ? 'No times are open on this day.' : 'Choose a date first.') + '</div>';
                 html += '<div style="display:grid; grid-template-columns:repeat(2,1fr); gap:0.3rem; max-height:4.6rem; overflow-y:auto; padding-right:4px;">';
                 slots.forEach(k => {
-                    const open = available === null ? true : available.includes(k);
+                    const open = available.includes(k);
                     const on = k === sel;
                     const style = 'padding:0.45rem 0; border-radius:8px; font-size:0.78rem; font-weight:700; ' +
                         'border:1px solid ' + (on ? 'var(--primary)' : (open ? 'rgba(0,240,255,0.35)' : 'transparent')) + '; ' +
@@ -228,12 +250,21 @@
                 timeInput.dataset.time = btn.dataset.time;
                 closeCal();
             });
+            if (dateInput) dateInput.addEventListener('change', () => {
+                // Picking a different date clears a time that isn't open on that day
+                if (timeInput.dataset.time && !currentAvailable().includes(timeInput.dataset.time)) {
+                    timeInput.value = '';
+                    timeInput.dataset.time = '';
+                }
+                if (cal.style.display === 'block') render();
+            });
             if (form) form.addEventListener('reset', () => { timeInput.dataset.time = ''; setTimeout(closeCal, 0); });
 
             if (typeof db !== 'undefined') {
                 db.collection('settings').doc('babysittingAvailability').get().then(doc => {
-                    if (doc.exists && Array.isArray(doc.data().times)) {
-                        available = doc.data().times;
+                    if (doc.exists) {
+                        byDate = doc.data().timesByDate || {};
+                        globalTimes = Array.isArray(doc.data().times) ? doc.data().times : null;
                         if (cal.style.display === 'block') render();
                     }
                 }).catch(err => console.error('Could not load time availability:', err));
@@ -323,6 +354,7 @@
                 const btn = e.target.closest('button[data-date]');
                 if (!btn || btn.disabled) return;
                 dateInput.value = btn.dataset.date; // stays YYYY-MM-DD for the booking email
+                dateInput.dispatchEvent(new Event('change'));
                 dateInput.setCustomValidity('');
                 closeCal();
             });
