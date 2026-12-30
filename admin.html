@@ -120,8 +120,11 @@
                         </div>
                     </div>
                     <div class="form-group" style="margin-top: 1rem;">
-                        <label for="app-file" style="display: block; margin-bottom: 0.4rem; color: var(--primary);">File (zip, exe, code, etc.)</label>
-                        <input type="file" id="app-file" class="form-input" required>
+                        <label for="app-file" style="display: block; margin-bottom: 0.4rem; color: var(--primary);">File (upload, no .apk)</label>
+                        <input type="file" id="app-file" class="form-input">
+                        <label for="app-link" style="display: block; margin: 0.8rem 0 0.4rem 0; color: var(--primary);">Or paste a download link (use this for .apk files)</label>
+                        <input type="url" id="app-link" class="form-input" placeholder="https://github.com/you/repo/releases/download/v1.0/app.apk">
+                        <p style="font-size: 0.8rem; color: #888; margin: 0.4rem 0 0 0;">APK files can't be uploaded here. Host the APK on GitHub Releases or Google Drive (both free), then paste the link. If you fill in both, the link is used.</p>
                     </div>
                     <button type="submit" id="app-create-btn" class="cta-button" style="margin-top: 1.5rem;">Create App Card</button>
                     <p id="app-create-status" style="margin: 1rem 0 0 0; font-weight: bold; min-height: 1.5rem;"></p>
@@ -421,15 +424,31 @@
 
             function setStatus(el, msg, color) { el.style.color = color; el.textContent = msg; }
 
+            // Either use a pasted link (needed for .apk, which Cloudinary rejects) or upload the chosen file
+            async function resolveFile(file, link, fallbackName) {
+                link = (link || '').trim();
+                if (link) {
+                    if (!/^https?:\/\//i.test(link)) throw new Error('The download link must start with http:// or https://');
+                    const seg = link.split('?')[0].split('#')[0].split('/').pop();
+                    return { fileUrl: link, fileName: /\.[a-z0-9]{1,6}$/i.test(seg) ? seg : (fallbackName || 'download') };
+                }
+                if (!file) throw new Error('Choose a file to upload, or paste a download link.');
+                if (/\.apk$/i.test(file.name)) {
+                    throw new Error('APK files cannot be uploaded here. Upload the APK to GitHub Releases or Google Drive, then paste its link in the "download link" box.');
+                }
+                return { fileUrl: await uploadFile(file), fileName: file.name };
+            }
+
             // ---- Create a new app card ----
             createForm.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 const file = document.getElementById('app-file').files[0];
-                if (!file) return;
+                const link = document.getElementById('app-link').value;
                 createBtn.disabled = true;
                 setStatus(createStatus, 'Uploading file...', '#00f0ff');
                 try {
-                    const fileUrl = await uploadFile(file);
+                    const fres = await resolveFile(file, link, document.getElementById('app-name').value.trim() + ' ' + document.getElementById('app-version').value.trim());
+                    const fileUrl = fres.fileUrl;
                     setStatus(createStatus, 'Saving app...', '#00f0ff');
                     await db.collection('apps').add({
                         name: document.getElementById('app-name').value.trim(),
@@ -438,7 +457,7 @@
                             version: document.getElementById('app-version').value.trim(),
                             notes: document.getElementById('app-notes').value.trim(),
                             fileUrl: fileUrl,
-                            fileName: file.name,
+                            fileName: fres.fileName,
                             date: todayISO()
                         }],
                         timestamp: firebase.firestore.FieldValue.serverTimestamp()
@@ -514,6 +533,8 @@
                             </div>
                             <label style="display: block; margin: 0.8rem 0 0.3rem 0; color: var(--primary); font-size: 0.85rem;">File</label>
                             <input type="file" id="ver-file-${doc.id}" class="form-input">
+                            <label style="display: block; margin: 0.8rem 0 0.3rem 0; color: var(--primary); font-size: 0.85rem;">Or paste a download link (use this for .apk files)</label>
+                            <input type="url" id="ver-link-${doc.id}" class="form-input" placeholder="https://github.com/you/repo/releases/download/v1.1/app.apk">
                             <div style="margin-top: 0.8rem; display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;">
                                 <button type="button" class="cta-button" data-act="add-ver" data-id="${doc.id}" style="${smallBtn}">Upload &amp; Add Version</button>
                                 <span id="ver-status-${doc.id}" style="font-weight: bold; font-size: 0.85rem;"></span>
@@ -559,18 +580,19 @@
                         const label = document.getElementById('ver-label-' + id).value.trim();
                         const notes = document.getElementById('ver-notes-' + id).value.trim();
                         const file = document.getElementById('ver-file-' + id).files[0];
-                        if (!label || !file) { setStatus(st, 'A version number and a file are required.', '#ff003c'); return; }
+                        if (!label) { setStatus(st, 'A version number is required.', '#ff003c'); return; }
                         if ((app.versions || []).some(v => v.version === label)) {
                             setStatus(st, 'Version "' + label + '" already exists. Use a new version number.', '#ff003c');
                             return;
                         }
                         btn.disabled = true;
                         setStatus(st, 'Uploading file...', '#00f0ff');
-                        const fileUrl = await uploadFile(file);
+                        const fres = await resolveFile(file, document.getElementById('ver-link-' + id).value, app.name + ' ' + label);
+                        const fileUrl = fres.fileUrl;
                         setStatus(st, 'Saving...', '#00f0ff');
                         await ref.update({
                             versions: firebase.firestore.FieldValue.arrayUnion({
-                                version: label, notes: notes, fileUrl: fileUrl, fileName: file.name, date: todayISO()
+                                version: label, notes: notes, fileUrl: fileUrl, fileName: fres.fileName, date: todayISO()
                             })
                         });
 

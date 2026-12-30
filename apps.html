@@ -39,10 +39,12 @@
         const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         let apps = {}; // id -> data
 
-        // Cloudinary: ask for the file as an attachment so the browser downloads it instead of opening it
+        // Make links download-friendly: Cloudinary -> force attachment, Google Drive share link -> direct download
         function downloadUrl(url) {
             if (!url) return '#';
-            if (url.indexOf('/upload/') !== -1 && url.indexOf('fl_attachment') === -1) {
+            const drive = url.match(/drive\.google\.com\/file\/d\/([^\/?#]+)/);
+            if (drive) return 'https://drive.google.com/uc?export=download&id=' + drive[1];
+            if (url.indexOf('res.cloudinary.com') !== -1 && url.indexOf('/upload/') !== -1 && url.indexOf('fl_attachment') === -1) {
                 return url.replace('/upload/', '/upload/fl_attachment/');
             }
             return url;
