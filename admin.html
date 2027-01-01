@@ -109,7 +109,7 @@
                         <label for="app-desc" style="display: block; margin-bottom: 0.4rem; color: var(--primary);">Description</label>
                         <textarea id="app-desc" class="form-input" rows="3" placeholder="What does it do?" required></textarea>
                     </div>
-                    <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 0.8rem; margin-top: 1rem;">
+                    <div class="form-row-1-2" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0.8rem; margin-top: 1rem;">
                         <div class="form-group">
                             <label for="app-version" style="display: block; margin-bottom: 0.4rem; color: var(--primary);">First Version</label>
                             <input type="text" id="app-version" class="form-input" placeholder="1.0.0" required>
@@ -216,7 +216,7 @@
                 snapshot.forEach(doc => {
                     const post = doc.data();
                     html += `
-                        <div style="margin-bottom: 1rem; padding: 1rem; background: rgba(0,0,0,0.2); border-radius: 10px; border: 1px solid var(--glass-border); display: flex; justify-content: space-between; align-items: center; text-align: left;">
+                        <div style="margin-bottom: 1rem; padding: 1rem; background: rgba(0,0,0,0.2); border-radius: 10px; border: 1px solid var(--glass-border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.8rem; text-align: left;">
                             <div>
                                 <h4 style="color: var(--primary); margin-bottom: 0.2rem; font-size: 1.1rem;">${post.headline}</h4>
                                 <p style="color: #aaa; font-size: 0.8rem; margin: 0;">Released: ${post.date}</p>
@@ -521,7 +521,7 @@
                         </div>
 
                         <div id="ver-${doc.id}" style="display: none; margin-top: 1rem; padding: 1rem; border: 1px dashed var(--glass-border); border-radius: 10px;">
-                            <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 0.8rem;">
+                            <div class="form-row-1-2" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0.8rem;">
                                 <div>
                                     <label style="display: block; margin-bottom: 0.3rem; color: var(--primary); font-size: 0.85rem;">New Version</label>
                                     <input type="text" id="ver-label-${doc.id}" class="form-input" placeholder="1.1.0">
