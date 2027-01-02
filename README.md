@@ -5,7 +5,7 @@
 
 Here are some ideas to get you started:
 
-- 🔭 I’m currently working on my tounge and cheek github pages site!
+- 🔭 I’m currently working on PassBy, a workout app for Android!
 - 🌱 I’m currently learning how to create sites without using my credit card (its hard)
 - 👯 I’m looking to collaborate on my Newspaper, the Hartsbrook Post 
 - 🤔 I’m looking for help with better coding
